@@ -38,82 +38,39 @@ Pour utiliser `HttpApiManagerAccessTransport` , deux paramètres supplémentaire
 *  `accessManagerCredentials` , les credentials permettant d'accéder à l'API manager pour récupérer le token.
 
 
-## Configuration en utilisant le contexte Spring
+## Configuration avec CDI (Lutece 8)
 
-Premi&egrave;rement, d&eacute;finir le bean pour le transport HTTP&agrave; utiliser :
- 
-* renseigner la propri&eacute;t&eacute; pour l'URL pointant vers le service d'Identity Store
-* renseigner les autres propri&eacute;t&eacute;s si le transport HTTP `HttpApiManagerAccessTransport` est utilis&eacute;
-
-
-Ensuite, d&eacute;finir le bean pour le transport REST `IdentityTransportRest` :
- 
-* comme argument de constructeur, faire r&eacute;f&eacute;rence au bean pour le transport HTTP
-
-
-Ensuite, d&eacute;finir le bean pour le service `IdentityServiceExtended` :
- 
-* comme argument de constructeur, faire r&eacute;f&eacute;rence au bean pour le transport REST
-
-
-Voici un exemple de configuration Spring avec le transport HTTP `HttpAccessTransport` :
+Lutece 8 ne lit plus les fichiers de contexte Spring. La librairie ne déclare aucun bean : le plugin qui l'utilise produit le sien, avec un producteur CDI. On construit le transport HTTP (`HttpAccessTransport` ou `HttpApiManagerAccessTransport`) avec les URL lues dans la configuration, puis le transport REST `IdentityTransportRest`, puis le service `IdentityServiceExtended` (de même `ServiceContractServiceExtended` avec `ServiceContractTransportRest`, `ReferentialService` avec `ReferentialTransportRest`) :
 ```
 
-<!-- library identitystore -->
-<!-- IHttpTransportProvider declarations -->
-<bean id="identitystore.httpAccessTransport" class="fr.paris.lutece.plugins.identitystore.v3.web.rs.service.HttpAccessTransport" >
-    <property name="apiEndPointUrl">
-        <value>${identitydesk.identitystore.apiEndPointUrl}</value>
-    </property>
-</bean>
+@ApplicationScoped
+public class MyPluginBeansProducer
+{
+    @Produces
+    @ApplicationScoped
+    @Named( "myplugin.identitystore.service" )
+    public IdentityServiceExtended produceIdentityService(
+            @ConfigProperty( name = "myplugin.identitystore.ApiEndPointUrl" ) String strApiEndPointUrl )
+    {
+        HttpAccessTransport httpTransport = new HttpAccessTransport( );
+        httpTransport.setApiEndPointUrl( strApiEndPointUrl );
 
-<bean id="identity.restTransport.httpAccess" class="fr.paris.lutece.plugins.identitystore.v3.web.rs.service.IdentityTransportRest">
-    <constructor-arg ref="identitystore.httpAccessTransport"/>
-</bean>
-
-<!-- IdentityServiceExtended impl -->
-<bean id="identity.identityServiceExtended" class="fr.paris.lutece.plugins.identitystore.v3.web.service.IdentityServiceExtended">
-    <constructor-arg ref="identity.restTransport.httpAccess"/>
-</bean>
+        return new IdentityServiceExtended( new IdentityTransportRest( httpTransport ) );
+    }
+}
                         
 ```
 
 
-Voici un exemple de configuration Spring avec le transport HTTP `HttpApiManagerAccessTransport` :
+Injectez le service par son nom. Plusieurs plugins d'une même webapp produisent un bean de type `IdentityService` : une injection sans `@Named` est ambiguë.
 ```
 
-<!-- library identitystore -->
-<!-- IHttpTransportProvider declarations -->
-<bean id="identitystore.httpAccessTransport" class="fr.paris.lutece.plugins.identitystore.v3.web.rs.service.HttpApiManagerAccessTransport">
-    <property name="apiEndPointUrl">
-        <value>${myplugin.identitystore.ApiEndPointUrl}</value>
-    </property>
-    <property name="accessManagerEndPointUrl">
-        <value>${myplugin.identitystore.accessManagerEndPointUrl}</value>
-    </property>
-    <property name="accessManagerCredentials">
-        <value>${myplugin.identitystore.accessManagerCredentials}</value>
-    </property>
-</bean>
+@Inject
+@Named( "myplugin.identitystore.service" )
+private IdentityServiceExtended _identityService;
 
-<bean id="identity.restTransport.httpAccess" class="fr.paris.lutece.plugins.identitystore.v3.web.rs.service.IdentityTransportRest">
-    <constructor-arg ref="identitystore.httpAccessTransport"/>
-</bean>
-
-<!-- IdentityServiceExtended impl -->
-<bean id="identity.identityServiceExtended" class="fr.paris.lutece.plugins.identitystore.v3.web.service.IdentityServiceExtended">
-    <constructor-arg ref="identity.restTransport.httpAccess"/>
-</bean>
-                        
-```
-
-
-Vous pouvez maintenant accéder au bean comme suit:
-```
-
-import fr.paris.lutece.plugins.identitystore.v3.web.service.IdentityServiceExtended;
-...
-private IdentityServiceExtended _identityServiceExt = SpringContextService.getBean( "identity.identityServiceExtended" );
+// in a static context (a Home, a static utility)
+IdentityServiceExtended identityService = CdiHelper.getReference( IdentityServiceExtended.class, "myplugin.identitystore.service" );
                         
 ```
 
